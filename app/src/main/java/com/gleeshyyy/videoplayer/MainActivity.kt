@@ -529,6 +529,27 @@ class MainActivity : AppCompatActivity() {
         return result.filterNot { it.folderPath in excludedFolders }
     }
 
+    private fun isNewVideo(video: VideoItem): Boolean {
+        val nowSeconds = System.currentTimeMillis() / 1000L
+        return video.dateAdded > 0L && nowSeconds - video.dateAdded in 0L..86_399L
+    }
+
+    private fun addNewBadge(target: LinearLayout) {
+        target.addView(TextView(this).apply {
+            text = "NEW"
+            textSize = 8f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setTextColor(android.graphics.Color.WHITE)
+            setPadding(dp(5), dp(2), dp(5), dp(2))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0xFFE53935.toInt())
+                cornerRadius = dp(4).toFloat()
+            }
+            contentDescription = "New video added within 24 hours"
+        }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(5) })
+    }
+
     private fun renderHome() {
         content.removeAllViews()
         if (searchPage) {
@@ -749,10 +770,20 @@ class MainActivity : AppCompatActivity() {
                 val icon = text("▣", 25f, palette.accent, true)
                 row.addView(icon)
                 val labels = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, 0, 0) }
-                labels.addView(text(name, 14f, palette.text, true).apply {
+                val folderTitle = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                folderTitle.addView(text(name, 14f, palette.text, true).apply {
                     maxLines = 2
                     ellipsize = android.text.TextUtils.TruncateAt.END
-                })
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+                val normalizedPath = path.trimEnd('/') + "/"
+                val folderHasNewVideos = allVideos.any {
+                    it.folderPath.startsWith(normalizedPath, ignoreCase = true) && isNewVideo(it)
+                }
+                if (folderHasNewVideos) addNewBadge(folderTitle)
+                labels.addView(folderTitle)
                 val parentPath = path.trimEnd('/').substringBeforeLast('/', "Internal storage").ifBlank { "Internal storage" }
                 labels.addView(text(parentPath, 10f, palette.muted).apply {
                     maxLines = 1
@@ -1173,6 +1204,7 @@ class MainActivity : AppCompatActivity() {
             maxLines = 2
             ellipsize = android.text.TextUtils.TruncateAt.END
         }, LinearLayout.LayoutParams(0, -2, 1f))
+        if (isNewVideo(video)) addNewBadge(titleLine)
         val subtitlePrefs = getSharedPreferences("gleeshplayer_settings", MODE_PRIVATE)
         val hasSavedSrt = subtitlePrefs.contains("external_subtitle_" + video.uri.toString()) ||
             subtitlePrefs.getBoolean("embedded_subtitles_" + video.uri.toString(), false)
