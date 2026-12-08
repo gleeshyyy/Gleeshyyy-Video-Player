@@ -1381,7 +1381,11 @@ class PlayerActivity : AppCompatActivity() {
         val wasPortraitActionsVisible = portraitActionRow.visibility == View.VISIBLE
         val wasLandscapeActionsVisible = landscapeActions.visibility == View.VISIBLE
         fun removePanel() {
-            (panel.parent as? android.view.ViewGroup)?.removeView(panel)
+            val panelContainer = panel.parent as? android.view.ViewGroup
+            val outsideTapLayer = playbackArea.findViewWithTag<View>("subtitle_settings_outside_tap")
+            if (panelContainer?.parent === playbackArea) playbackArea.removeView(panelContainer)
+            else panelContainer?.removeView(panel)
+            outsideTapLayer?.let { playbackArea.removeView(it) }
             landscapeHeader.visibility = if (wasHeaderVisible) View.VISIBLE else View.GONE
             landscapeActions.visibility = if (wasLandscapeActionsVisible) View.VISIBLE else View.GONE
             bottomControls.visibility = if (wasControlsVisible) View.VISIBLE else View.GONE
@@ -1528,6 +1532,17 @@ class PlayerActivity : AppCompatActivity() {
                 false
             }
         }
+        // A full-area click shield makes taps outside the subtitle panel dismiss
+        // the panel instead of reaching the playback gesture layer underneath.
+        val outsideTapLayer = View(this).apply {
+            tag = "subtitle_settings_outside_tap"
+            setBackgroundColor(android.graphics.Color.TRANSPARENT)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { removePanel() }
+        }
+        playbackArea.addView(outsideTapLayer, FrameLayout.LayoutParams(-1, -1))
+
         // Keep the title/back row visible while hiding playback action buttons.
         controlsHandler.removeCallbacks(hideControlsRunnable)
         val landscapeCc = isLandscapeNow()
