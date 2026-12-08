@@ -78,6 +78,16 @@ class PlayerActivity : AppCompatActivity() {
     private var autoEmbeddedSubtitleApplied = false
     private var pendingSubtitleCue: Runnable? = null
     private fun subtitleKey(uri: Uri) = "external_subtitle_" + uri.toString()
+    private fun subtitleDelayKey(videoUri: Uri, subtitleUri: Uri): String {
+        val identity = videoUri.toString() + "\n" + subtitleUri.toString()
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(identity.toByteArray(Charsets.UTF_8))
+        return "subtitle_delay_" + digest.joinToString("") { "%02x".format(it) }
+    }
+    private fun saveSubtitleDelay() {
+        val videoUri = intent.data ?: return
+        val subtitleUri = externalSubtitleUri ?: return
+        subtitlePrefs().edit().putLong(subtitleDelayKey(videoUri, subtitleUri), subtitleDelayMs).apply()
+    }
     private fun embeddedSubtitleKey(uri: Uri) = "embedded_subtitles_" + uri.toString()
     private fun savedSubtitleUri(uri: Uri): Uri? = subtitlePrefs().getString(subtitleKey(uri), null)?.let { runCatching { Uri.parse(it) }.getOrNull() }
     private fun mediaItemFor(uri: Uri): MediaItem {
@@ -1057,6 +1067,7 @@ class PlayerActivity : AppCompatActivity() {
             it.setMediaItems(playlistUris.map { itemUri -> mediaItemFor(itemUri) }, playlistIndex, resumePosition)
             externalSubtitleUri = savedSubtitleUri(uri)
             externalSubtitleName = externalSubtitleUri?.let { queryDisplayName(it) }
+            subtitleDelayMs = externalSubtitleUri?.let { subtitlePrefs().getLong(subtitleDelayKey(uri, it), 0L) } ?: 0L
             externalSubtitleUri?.let { loadExternalSubtitleCues(it) }
             it.prepare()
             applyEndBehavior(false)
@@ -1097,6 +1108,11 @@ class PlayerActivity : AppCompatActivity() {
             .setUri(videoUri)
             .setSubtitleConfigurations(listOf(subtitle))
             .build()
+        val previousSubtitleUri = externalSubtitleUri
+        if (previousSubtitleUri != null && previousSubtitleUri != uri) {
+            subtitlePrefs().edit().remove(subtitleDelayKey(videoUri, previousSubtitleUri)).apply()
+        }
+        subtitleDelayMs = subtitlePrefs().getLong(subtitleDelayKey(videoUri, uri), 0L)
         subtitlePrefs().edit().putString(subtitleKey(videoUri), uri.toString()).apply()
         externalSubtitleUri = uri
         externalSubtitleName = displayName
@@ -1617,6 +1633,20 @@ class PlayerActivity : AppCompatActivity() {
                         .clearOverridesOfType(C.TRACK_TYPE_TEXT)
                         .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
                         .build()
+                    val videoUri = intent.data
+                    val previousSubtitleUri = externalSubtitleUri
+                    if (videoUri != null && previousSubtitleUri != null) {
+                        subtitlePrefs().edit()
+                            .remove(subtitleKey(videoUri))
+                            .remove(subtitleDelayKey(videoUri, previousSubtitleUri))
+                            .apply()
+                    }
+                    externalSubtitleUri = null
+                    externalSubtitleName = null
+                    subtitleDelayMs = 0L
+                    externalSubtitleCues = emptyList()
+                    subtitleCueHandler.removeCallbacks(subtitleCueUpdater)
+                    playerView.subtitleView?.visibility = View.VISIBLE
                 } else {
                     val selected = selections.getOrNull(which)
                     if (selected != null) {
@@ -1701,12 +1731,14 @@ class PlayerActivity : AppCompatActivity() {
         minus.setOnClickListener {
             commitDelayValue()
             subtitleDelayMs = (subtitleDelayMs - 100L).coerceAtLeast(-10_000L)
+            saveSubtitleDelay()
             refreshValue()
             refreshExternalSubtitleCueDisplay()
         }
         plus.setOnClickListener {
             commitDelayValue()
             subtitleDelayMs = (subtitleDelayMs + 100L).coerceAtMost(10_000L)
+            saveSubtitleDelay()
             refreshValue()
             refreshExternalSubtitleCueDisplay()
         }
@@ -1728,6 +1760,7 @@ class PlayerActivity : AppCompatActivity() {
         val parsed = input?.text?.toString()?.trim()?.toFloatOrNull()
         if (parsed != null) subtitleDelayMs = (parsed * 1000f).toLong().coerceIn(-10_000L, 10_000L)
         input?.setText(String.format(java.util.Locale.US, "%.1f", subtitleDelayMs / 1000f))
+        saveSubtitleDelay()
         refreshExternalSubtitleCueDisplay()
     }
 
@@ -2287,6 +2320,7 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
+        commitDelayValue()
         savePosition()
         super.onStop()
     }
