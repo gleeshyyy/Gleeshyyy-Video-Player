@@ -1728,20 +1728,49 @@ class PlayerActivity : AppCompatActivity() {
             val shown = String.format(java.util.Locale.US, "%.1f", subtitleDelayMs / 1000f)
             if (!value.hasFocus()) value.setText(shown)
         }
-        minus.setOnClickListener {
+        val repeatHandler = android.os.Handler(android.os.Looper.getMainLooper())
+        var repeatingButton: View? = null
+        lateinit var repeatAction: Runnable
+        fun adjustDelay(delta: Long) {
             commitDelayValue()
-            subtitleDelayMs = (subtitleDelayMs - 100L).coerceAtLeast(-10_000L)
+            subtitleDelayMs = (subtitleDelayMs + delta).coerceIn(-10_000L, 10_000L)
             saveSubtitleDelay()
             refreshValue()
             refreshExternalSubtitleCueDisplay()
         }
-        plus.setOnClickListener {
-            commitDelayValue()
-            subtitleDelayMs = (subtitleDelayMs + 100L).coerceAtMost(10_000L)
-            saveSubtitleDelay()
-            refreshValue()
-            refreshExternalSubtitleCueDisplay()
+        repeatAction = object : Runnable {
+            override fun run() {
+                val button = repeatingButton ?: return
+                adjustDelay(if (button === minus) -100L else 100L)
+                repeatHandler.postDelayed(this, 85L)
+            }
         }
+        fun enableHoldToRepeat(button: View, delta: Long) {
+            button.setOnClickListener { }
+            button.setOnTouchListener { view, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        repeatHandler.removeCallbacks(repeatAction)
+                        repeatingButton = view
+                        adjustDelay(delta)
+                        repeatHandler.postDelayed(repeatAction, 350L)
+                        true
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        if (repeatingButton === view) {
+                            repeatHandler.removeCallbacks(repeatAction)
+                            repeatingButton = null
+                        }
+                        if (event.actionMasked == MotionEvent.ACTION_UP) view.performClick()
+                        true
+                    }
+                    MotionEvent.ACTION_MOVE -> true
+                    else -> true
+                }
+            }
+        }
+        enableHoldToRepeat(minus, -100L)
+        enableHoldToRepeat(plus, 100L)
         card.addView(minus, LinearLayout.LayoutParams(dpPlayer(32), dpPlayer(32)))
         card.addView(value, LinearLayout.LayoutParams(dpPlayer(62), dpPlayer(32)))
         card.addView(plus, LinearLayout.LayoutParams(dpPlayer(32), dpPlayer(32)))
