@@ -74,6 +74,9 @@ class MainActivity : AppCompatActivity() {
     private val thumbnailHandler = Handler(Looper.getMainLooper())
     private val wallpaperExecutor = Executors.newSingleThreadExecutor()
     private var wallpaperRequest = 0
+    private val newBadgeExpiryRunnable = Runnable {
+        if (!isFinishing && !isDestroyed && libraryLoaded) renderHome()
+    }
     private val thumbnailCache = object : LruCache<String, Bitmap>(4 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount / 1024
     }
@@ -534,6 +537,17 @@ class MainActivity : AppCompatActivity() {
         return video.dateAdded > 0L && nowSeconds - video.dateAdded in 0L..86_399L
     }
 
+    private fun scheduleNewBadgeExpiry() {
+        thumbnailHandler.removeCallbacks(newBadgeExpiryRunnable)
+        val nowSeconds = System.currentTimeMillis() / 1000L
+        val nextExpiry = allVideos.asSequence()
+            .map { it.dateAdded }
+            .filter { it > nowSeconds - 86_400L && it <= nowSeconds }
+            .minOrNull() ?: return
+        val delayMillis = ((nextExpiry + 86_400L - nowSeconds) * 1000L + 250L).coerceAtLeast(250L)
+        thumbnailHandler.postDelayed(newBadgeExpiryRunnable, delayMillis)
+    }
+
     private fun addNewBadge(target: LinearLayout) {
         target.addView(TextView(this).apply {
             text = "NEW"
@@ -551,6 +565,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderHome() {
+        scheduleNewBadgeExpiry()
         content.removeAllViews()
         if (searchPage) {
             val searchHeader = LinearLayout(this).apply {
